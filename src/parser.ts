@@ -12,8 +12,36 @@ interface CsvRow {
   taxes: string;
 }
 
-function parseCsvRow(line: string): CsvRow {
-  const [date, type, value, note, isin, shares, fees, taxes] = line.split(";");
+function splitCsvLine(line: string, delimiter: string): string[] {
+  const fields: string[] = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
+    if (inQuotes) {
+      if (char !== '"') {
+        current += char;
+      } else if (line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = false;
+      }
+    } else if (char === '"') {
+      inQuotes = true;
+    } else if (char === delimiter) {
+      fields.push(current);
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  fields.push(current);
+  return fields;
+}
+
+function parseCsvRow(line: string, delimiter: string): CsvRow {
+  const [date, type, value, note, isin, shares, fees, taxes] = splitCsvLine(line, delimiter);
   return {
     date: date ?? "",
     type: type ?? "",
@@ -73,12 +101,18 @@ export function parseTradeRepublicFile(filePath: string): Transaction[] {
 
   // Skip header line
   if (lines.length === 0) return [];
+  const header = lines[0];
+  const delimiter = header.includes(";") ? ";" : ",";
   const dataLines = lines.slice(1);
 
   const transactions: Transaction[] = [];
+  // Keep dedup keys distinct if TradeRepublic ever reports two identical events
+  // at the same timestamp. The first occurrence keeps the original key so
+  // previously imported transactions still match.
+  const occurrences = new Map<string, number>();
 
   for (const line of dataLines) {
-    const row = parseCsvRow(line);
+    const row = parseCsvRow(line, delimiter);
     if (!row.date || !row.type || !row.value) continue;
 
     // Parse date: extract YYYY-MM-DD from ISO timestamp
@@ -90,7 +124,10 @@ export function parseTradeRepublicFile(filePath: string): Transaction[] {
 
     const payee = buildPayee(row);
     const notes = buildNotes(row);
-    const importedId = `tr|${row.date}|${row.type}|${row.value}|${row.note}`;
+    const baseId = `tr|${row.date}|${row.type}|${row.value}|${row.note}`;
+    const occurrence = (occurrences.get(baseId) ?? 0) + 1;
+    occurrences.set(baseId, occurrence);
+    const importedId = occurrence === 1 ? baseId : `${baseId}|#${occurrence}`;
 
     transactions.push({ date, payee, amount, importedId, notes });
   }
