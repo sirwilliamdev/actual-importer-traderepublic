@@ -1,5 +1,9 @@
 import { readFileSync } from "fs";
 import type { Transaction } from "actual-importer";
+import { withOccurrence } from "actual-importer/keys";
+import { buildKey } from "./keys.js";
+
+export { KEY_VERSION, buildKey, migrateKey, type TradeRepublicKeyParts } from "./keys.js";
 
 interface CsvRow {
   date: string;
@@ -106,9 +110,8 @@ export function parseTradeRepublicFile(filePath: string): Transaction[] {
   const dataLines = lines.slice(1);
 
   const transactions: Transaction[] = [];
-  // Keep dedup keys distinct if TradeRepublic ever reports two identical events
-  // at the same timestamp. The first occurrence keeps the original key so
-  // previously imported transactions still match.
+  // Keep dedup keys distinct if TradeRepublic ever reports two events of the
+  // same type and value at the same timestamp.
   const occurrences = new Map<string, number>();
 
   for (const line of dataLines) {
@@ -124,12 +127,11 @@ export function parseTradeRepublicFile(filePath: string): Transaction[] {
 
     const payee = buildPayee(row);
     const notes = buildNotes(row);
-    const baseId = `tr|${row.date}|${row.type}|${row.value}|${row.note}`;
+    const baseId = buildKey({ timestamp: row.date, type: row.type, amountCents: amount });
     const occurrence = (occurrences.get(baseId) ?? 0) + 1;
     occurrences.set(baseId, occurrence);
-    const importedId = occurrence === 1 ? baseId : `${baseId}|#${occurrence}`;
 
-    transactions.push({ date, payee, amount, importedId, notes });
+    transactions.push({ date, payee, amount, importedId: withOccurrence(baseId, occurrence), notes });
   }
 
   return transactions;

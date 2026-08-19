@@ -63,3 +63,24 @@ npx tsx src/index.ts --file ~/Downloads/account_transactions.csv --account-id "O
 Semicolon-separated with headers: `Date;Type;Value;Note;ISIN;Shares;Fees;Taxes;ISIN2;Shares2`
 
 Transaction types handled: `Deposit`, `Removal`, `Interest`, `Buy`, `Sell`, `Dividend`.
+
+## Deduplication key
+
+Every transaction carries an `imported_id`, the key Actual matches an incoming
+transaction against an existing one by. TradeRepublic gives no stable reference,
+so the key is the event's timestamp, its type and its value:
+
+```
+tr2|<timestamp>|<type>|<value>
+tr2|2026-08-01T04:08:02|Interest|20.22
+```
+
+The timestamp is second-precision, so that triple is effectively unique; if two
+events ever do share it, the second is numbered `|#2`, the third `|#3`.
+
+`tr2` is the second version of the format. Version 1 also held the note and the
+raw value, both of which move: TradeRepublic rewords notes, and it writes `-2.9`
+where it once wrote `-2.90`. Either change re-imported the movement. Keys stored
+under v1 have to be rewritten before importing with this version —
+`migrateKey()` translates one, and the private pipeline's `migrate-ids` command
+does it across a whole budget.
